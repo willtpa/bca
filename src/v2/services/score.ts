@@ -128,6 +128,8 @@ export class ScoreV2Service extends BaseService {
   scoreTransaction = async (
     subject: addressScreeningRequest
   ): Promise<ScreeeningResponse> => {
+
+    /** [BEGIN-1] can be ignored for auberun for now. More like improvement plan. */
     const {
       address,
       reference,
@@ -136,14 +138,16 @@ export class ScoreV2Service extends BaseService {
       transactionType,
     } = subject;
     const logPrefix = `ScoreSrvc.scoreTransaction.walletAddress:${address}.reference:${reference}`;
-    const existingWallet = await this.#walletRepository.getWallet(address);
-
+    const existingWallet = await this.#walletRepository.getWallet(address);   // you can think of this later as improvement plan if needed. e.g. existing wallet if last scan a week ago, skip, etc.
+    /** [END-1] */
+    
     let formattedScreeningRes;
     if (
       existingWallet &&
       existingWallet.whitelisted &&
       existingWallet.screenings
     ) {
+      /** [BEGIN-2] improvement plan, can be ignored for auberun for beginning */
       this.logger.info(
         `Resuse the cached screening result for wallet: ${address}`
       );
@@ -151,17 +155,20 @@ export class ScoreV2Service extends BaseService {
       formattedScreeningRes = this.#Elliptic.convertRawScreeningToScxData(
         cachedScreening
       );
+      /** [END-2] */
     } else {
+      /** [BEGIN-3] TODO: MUST implement in auberun */
       this.#logger.info(`${logPrefix}.performAddressScreening`);
       formattedScreeningRes = await this.#Elliptic.performAddressScreening({
         address,
         merchantName,
       });
+      /** [END-3] */
     }
 
     let scoringStatistics: scxStats | scxStatsV2 | ScxStatsV3 | null = null;
-    let scoringStatus = ScoringStatus.NO_SCORE;
-    let scoringType = ScoringType.NONE;
+    let scoringStatus = ScoringStatus.NO_SCORE;  // TODO: probably it is good to clarify again with Compliance (for new stack) definition of NO_SCORE. We might not need it.
+    let scoringType = ScoringType.NONE;          // TODO: scoring type is always wallet currently. Not sure what other value is needed here.
     let scoring = 0;
     let badTransactionReason;
     const proximityRiskScoring = this.#Elliptic.getDefaultProximityRiskScoring();
@@ -171,24 +178,24 @@ export class ScoreV2Service extends BaseService {
 
       this.#SlackOps.warn(
         `Incomplete scoring for transaction of merchant: ${merchantName}\n\reference: \`${reference}\`\nwallet address: \`${address}\`\n`
-      );
+      ); // TODO: remove this
 
       scoringStatistics = {
-        criticalRiskPercentage: 0,
-        criticalRiskBaseAmount: 0,
-        criticalRiskScore: 0,
-        criticalHighRiskPercentage: 0,
-        criticalHighRiskBaseAmount: 0,
-        criticalHighRiskScore: 0,
-        top: {
-          type: '',
-          name: '',
-          percentage: 0,
-          baseAmount: 0,
-          riskScore: 0,
+        criticalRiskPercentage: 0,        // TODO: remove. No need for auberun. Old rules response
+        criticalRiskBaseAmount: 0,        // TODO: remove. No need for auberun. Old rules response
+        criticalRiskScore: 0,        // TODO: remove. No need for auberun. Old rules response
+        criticalHighRiskPercentage: 0,        // TODO: remove. No need for auberun. Old rules response
+        criticalHighRiskBaseAmount: 0,        // TODO: remove. No need for auberun. Old rules response
+        criticalHighRiskScore: 0,        // TODO: remove. No need for auberun. Old rules response
+        top: {        // TODO: remove. No need for auberun. Old rules response
+          type: '',        // TODO: remove. No need for auberun. Old rules response
+          name: '',        // TODO: remove. No need for auberun. Old rules response
+          percentage: 0,        // TODO: remove. No need for auberun. Old rules response
+          baseAmount: 0,        // TODO: remove. No need for auberun. Old rules response
+          riskScore: 0,        // TODO: remove. No need for auberun. Old rules response
         },
-        proximityRisk: this.#Elliptic.getDefaultProximityRisk(),
-        topProximityRisk: this.#Elliptic.getDefaultTopProximityRisk(),
+        proximityRisk: this.#Elliptic.getDefaultProximityRisk(),          // TODO: MUST implement in auberun
+        topProximityRisk: this.#Elliptic.getDefaultTopProximityRisk(),    // TODO: MUST implement in auberun
       };
 
       return {
@@ -205,6 +212,7 @@ export class ScoreV2Service extends BaseService {
         },
       };
     } else {
+      /** [BEGIN-4] validation plan, implement in the beginning if needed for auberun */
       const scoringOfAuthorizedAddr = this.isScoringOfAuthorizedAddress(
         formattedScreeningRes.scoringResult as AddressScoringResultWithEntity
       );
@@ -220,7 +228,10 @@ export class ScoreV2Service extends BaseService {
           formattedScreeningRes.scoringResult
         );
       }
+      /** [END-4] */
+      
 
+      // TODO: the only thing important here in this function `assessTrxRiskBasedWalletScreening` is proximityRisk, topProximityRisk
       scoringStatistics = this.#Elliptic.assessTrxRiskBasedWalletScreening(
         formattedScreeningRes,
         baseAmount,
@@ -228,6 +239,7 @@ export class ScoreV2Service extends BaseService {
       );
 
       const { top, topProximityRisk } = scoringStatistics as ScxStatsV3;
+       /** [BEGIN-5] I think can remove this. It is old rules. No need for auberun */
       scoringStatus = this.#Elliptic.amlPolicy(top)
         ? ScoringStatus.BAD
         : ScoringStatus.GOOD;
@@ -235,13 +247,15 @@ export class ScoreV2Service extends BaseService {
       if (scoringStatus === ScoringStatus.BAD) {
         badTransactionReason = top.type;
       }
+       /** [END-5] */
 
+       /** [BEGIN-6] TODO: you need this. THis is new rules */
       const riskHit = this.#Elliptic.getRiskExceedingThreshold(
         topProximityRisk,
         baseAmount
       );
 
-      proximityRiskScoring.type = ScoringType.WALLET;
+      proximityRiskScoring.type = ScoringType.WALLET; // I still put here because it is required in old crypto api, not sure if it is needed in auberun as it is only one type
 
       if (riskHit) {
         proximityRiskScoring.status = ScoringStatus.BAD;
@@ -254,19 +268,20 @@ export class ScoreV2Service extends BaseService {
       } else {
         proximityRiskScoring.status = ScoringStatus.GOOD;
       }
+       /** [END-6] */
     }
 
     return {
       scoreDetails: {
         elliptic: {
-          scoringData: formattedScreeningRes,
-          scoringStatistics,
-          scoringStatus,
-          scoringType: ScoringType.WALLET,
-          scoring,
-          version: 'v2',
-          badTransactionReason,
-          proximityRiskScoring,
+          scoringData: formattedScreeningRes,    // it contains raw elliptic payload
+          scoringStatistics,                      // the only thing important here is proximityRisk, topProximityRisk
+          scoringStatus,                          // I think redundant because already in proximityRiskScoring.status
+          scoringType: ScoringType.WALLET,        // probably unnecessary value for auberun
+          scoring,                                // I think redundatn because already in proximityRiskScoring.score
+          version: 'v2',                          // unnecessary value?
+          badTransactionReason,                   // I think redundant because same as proximityRiskScoring.badTransactionReason
+          proximityRiskScoring,                   // you need this
         },
       },
     };
