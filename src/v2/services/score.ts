@@ -125,6 +125,7 @@ export class ScoreV2Service extends BaseService {
     });
   };
 
+  // TODO: explain!
   scoreTransaction = async (
     subject: addressScreeningRequest
   ): Promise<ScreeeningResponse> => {
