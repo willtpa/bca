@@ -1,0 +1,190 @@
+openapi: 3.1.0
+info:
+  title: Payment & Payout Risk Scoring API (old version)
+  version: 1.0.0
+  description: |
+    This API scores crypto payments and payouts by analyzing wallet exposure and risk indicators.
+    It returns detailed of scoring statistics and scoring result
+
+servers:
+  - url: http://localhost:5566
+
+paths:
+  /api/v2/score-payment:
+    post:
+      summary: score crypto payment
+      description: analyzes the sender wallet and evaluates the associated risks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScorePaymentRequest"
+      responses:
+        "200":
+          description: successful risk scoring
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScoreDetailsResponse"
+
+  /api/v2/score-payout:
+    post:
+      summary: score crypto payout
+      description: analyzes the beneficiary wallet and evaluates the associated risks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScorePayoutRequest"
+      responses:
+        "200":
+          description: successful risk scoring
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScoreDetailsResponse"
+
+components:
+  schemas:
+    ScorePaymentRequest:
+      type: object
+      required:
+        - merchant_name
+        - sending_wallet_address
+        - pmt_ref_num
+        - pmt_base_amount
+      properties:
+        merchant_name:
+          type: string
+          example: test1
+        sending_wallet_address:
+          type: string
+          description: Blockchain wallet address of the sender.
+          example: THbYBimSiNGAiZtT9vie7WYLheyCsAZNc4
+        pmt_ref_num:
+          type: string
+          description: Reference number for the payment transaction.
+          example: test1-payment
+        pmt_base_amount:
+          type: string
+          description: Base fiat-equivalent amount of the payment.
+          example: "100"
+
+    ScorePayoutRequest:
+      type: object
+      required:
+        - merchant_name
+        - receiving_wallet_address
+        - pyt_ref_num
+        - pyt_base_amount
+      properties:
+        merchant_name:
+          type: string
+          example: test2
+        receiving_wallet_address:
+          type: string
+          description: Blockchain wallet address of the recipient.
+          example: TV2pfqfYZvpECgQRVvVWASxkhJkPwwJEP5
+        pyt_ref_num:
+          type: string
+          description: Reference number for the payout transaction.
+          example: test2-payout
+        pyt_base_amount:
+          type: string
+          description: Base fiat-equivalent amount of the payout.
+          example: "1000"
+
+    ScoreDetailsResponse:
+      type: object
+      properties:
+        scoreDetails:
+          type: object
+          properties:
+            elliptic:
+              $ref: "#/components/schemas/EllipticScore"
+
+    EllipticScore:
+      type: object
+      properties:
+        scoringData:
+          type: object
+          properties:
+            scoringResult:
+              type: object
+              description: refer to Elliptic API documentation for full schema
+            source:
+              type: object
+              description: refer to Elliptic API documentation for full schema
+            destination:
+              type: object
+              description: refer to Elliptic API documentation for full schema
+        scoringStatistics:
+          $ref: "#/components/schemas/ScoringStatistics"
+        scoringStatus:
+          type: string
+          enum: [good, bad, no_score]
+          example: good
+        scoringType:
+          type: string
+          example: wallet
+        scoring:
+          type: number
+          format: float
+          example: 0
+        version:
+          type: string
+          example: v2
+        badTransactionReason:
+          type: string
+          example: critical high risk
+
+    ScoringStatistics:
+      type: object
+      properties:
+        criticalRiskPercentage:
+          type: number
+          format: float
+          example: 0.3427455573592419
+        criticalRiskBaseAmount:
+          type: number
+          format: float
+          example: 0.3427455573592419
+        criticalRiskScore:
+          type: number
+          format: float
+          example: 0.2284970382394946
+        criticalHighRiskPercentage:
+          type: number
+          format: float
+          example: 0.40757383754407905
+        criticalHighRiskBaseAmount:
+          type: number
+          format: float
+          example: 0.407573837544079
+        criticalHighRiskScore:
+          type: number
+          format: float
+          example: 0.16302953501763162
+        top:
+          type: object
+          properties:
+            percentage:
+              type: number
+              format: float
+              example: 0.40757383754407905
+            baseAmount:
+              type: number
+              format: float
+              example: 204.60754858831714
+            type:
+              type: string
+              example: critical_high_risk
+            name:
+              type: string
+              example: Critical and High Risk
+            riskScore:
+              type: number
+              format: float
+              example: 0.16302953501763162

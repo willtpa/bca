@@ -1,0 +1,109 @@
+image: node:18.11.0
+definitions:
+  services:
+    postgres:
+      image: postgres:12
+      environment:
+        POSTGRES_DB: pipelines
+        POSTGRES_USER: test_user
+        POSTGRES_PASSWORD: test_user_password
+  pipes:
+    ssh-run: &ssh-run
+  steps:
+    - parallel: &build-test-lint-security-test
+        - step:
+            name: Build and Test
+            caches:
+              - node
+            script:
+              - npm install
+              - #npm audit fix
+              - npm run build
+              - npm test
+            services:
+              - postgres
+            artifacts:
+              - dist/**
+        # - step:
+        #     name: Lint
+        #     script:
+        #       - npm install
+        #       - #npm audit fix
+        #       - npm run lint
+        - step:
+            name: Security scan
+            clone:
+              depth: full
+            script:
+              # Run a security scan for sensitive data.
+              - pipe: atlassian/git-secrets-scan:0.5.1
+                variables:
+                  FILES: 'src docs scripts *.json *.js *.ts *.txt'
+              # Run sonarqube scan
+#              - pipe: sonarsource/sonarqube-scan:1.1.0
+#                variables:
+#                  SONAR_HOST_URL: ${SONAR_HOST_URL}
+#                  SONAR_TOKEN: ${SONAR_TOKEN}
+    - step: &deploy
+        size: 4x
+        runtime:
+          cloud:
+            atlassian-ip-ranges: true
+        script:
+          - echo "Deployment environment $BITBUCKET_DEPLOYMENT_ENVIRONMENT"
+          - export NODE_ENV=$(echo $BITBUCKET_DEPLOYMENT_ENVIRONMENT | sed 's/[-0-9]*$//')
+          - export PORT=5566
+          - export DEST_FOLDER='~/blockchain-analysis'
+          - echo "Deploying to $SSH_USER@$DEST_SERVER:$DEST_FOLDER ..."
+          - apt-get update && apt-get install -y rsync
+          - >
+            rsync -avzP -e
+            "ssh -J blockchain-analysis@ssh1.triple-a.xyz -o StrictHostKeyChecking=no"
+            --chmod=g-w,o-w --delete --exclude-from=.dockerignore .
+            $SSH_USER@$DEST_SERVER:$DEST_FOLDER
+          - pipe: atlassian/ssh-run:0.4.0
+            variables:
+              SSH_USER: $SSH_USER
+              SERVER: $DEST_SERVER
+              EXTRA_ARGS: '-J blockchain-analysis@ssh1.triple-a.xyz'
+              MODE: 'script'
+              COMMAND: './scripts/deploy.sh'
+              ENV_VARS: >-
+                NODE_ENV=${NODE_ENV}
+                PORT=${PORT}
+                DEST_FOLDER=${DEST_FOLDER}
+                DB_MIGRATE=${DB_MIGRATE}
+                ENC_KEY=${ENC_KEY}
+                ENC_IV=${ENC_IV}
+                ENC_PASS=${ENC_PASS}
+pipelines:
+  pull-requests:
+    '**':
+      - parallel: *build-test-lint-security-test
+  branches:
+    master:
+      - parallel: *build-test-lint-security-test
+      - step:
+          name: 'Deployment to Staging'
+          script:
+            - echo 'Deploying to Staging (Automatic)'
+      - step:
+          <<: *deploy
+          name: 'staging'
+          deployment: staging
+  tags:
+    'v*.*.*':
+      - parallel: *build-test-lint-security-test
+      - step:
+          name: 'Deployment to Production'
+          trigger: 'manual'
+          script:
+            - echo 'Deploying to Production'
+      - step:
+          name: 'Production1'
+          deployment: production1
+          <<: *deploy
+      - step:
+          name: 'Production2'
+          deployment: production2
+          <<: *deploy
